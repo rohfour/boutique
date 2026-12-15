@@ -192,7 +192,7 @@ $("order").onclick=function(){
  lines.push("","💰 Total à payer en espèces : "+fmt(total()));
  var msg=encodeURIComponent(lines.join("\n"));
 
- var url="https://t.me/"+BOT+"?text="+msg;
+ var url="https://t.me/TululipeFreeze?text="+msg;
  if(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.openTelegramLink){
   Telegram.WebApp.openTelegramLink(url);
  }else{
