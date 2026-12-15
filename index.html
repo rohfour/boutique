@@ -5,6 +5,7 @@
 <title>BeldiShop</title>
 <meta name="claude:search" content="Mini boutique Telegram au style sombre vert. On choisit une catégorie, puis un produit qui ouvre une page détail avec description et liste d'options à sélectionner, puis on ajoute au panier. Paiement en espèces à la livraison.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
 --bg:#09100b;--card:#0f1a12;--bd:#2c5238;--tx:#f1f7f2;--mut:#93aa98;--g1:#9cf0aa;--g2:#4cc468;--ink:#06240f}
@@ -52,6 +53,12 @@ button{font:inherit;cursor:pointer}
 .qty button{width:30px;height:30px;border:0;border-radius:50%;background:linear-gradient(145deg,var(--g1),var(--g2));color:var(--ink);font-size:18px;font-weight:800}
 .tot{font-weight:800;font-size:18px;margin:14px 0}.note{border:1.5px solid var(--bd);border-radius:16px;padding:12px;font-size:13px;color:var(--mut);margin-bottom:14px}
 .ghost{width:100%;margin-top:8px;background:none;border:0;color:var(--mut);padding:10px}
+.form{margin:16px 0 8px}
+.form label{display:block;font-size:13px;font-weight:700;color:var(--g1);letter-spacing:.08em;margin:12px 0 6px}
+.form input,.form textarea{width:100%;background:#0b150e;border:1.5px solid var(--bd);border-radius:16px;padding:14px 16px;color:var(--tx);font:inherit;outline:none;resize:vertical}
+.form input:focus,.form textarea:focus{border-color:var(--g1)}
+.form textarea{min-height:70px}
+.err{color:#ff8a8a;font-size:13px;margin-top:8px;display:none}
 </style>
 </head>
 <body>
@@ -66,8 +73,17 @@ button{font:inherit;cursor:pointer}
 <div class="bar"><button class="big" id="bar" disabled>Votre panier est vide</button></div>
 <div id="sheet"><div class="pan">
 <h3>Mon panier</h3><div id="lines"></div><div class="tot" id="total"></div>
-<div class="note">Aucun paiement en ligne. Vous réglez en espèces à la livraison ou au retrait. Le bot vous demandera ensuite votre adresse et votre numéro.</div>
-<button class="big" id="order">Commander sur Telegram</button>
+<div class="note">Paiement en espèces à la livraison ou au retrait uniquement.</div>
+<div class="form">
+<label>NOM COMPLET</label>
+<input type="text" id="cname" placeholder="Ex : Ahmed Benali" autocomplete="name">
+<label>TÉLÉPHONE</label>
+<input type="tel" id="cphone" placeholder="Ex : 06 12 34 56 78" autocomplete="tel">
+<label>ADRESSE DE LIVRAISON</label>
+<textarea id="caddr" placeholder="Rue, numéro, ville, code postal..." autocomplete="street-address"></textarea>
+<div class="err" id="cerr">Merci de remplir tous les champs.</div>
+</div>
+<button class="big" id="order">Confirmer la commande</button>
 <button class="ghost" id="close">Continuer mes achats</button>
 </div></div>
 <script>
@@ -78,12 +94,32 @@ var CATS=[ // badge : "" pour ne rien afficher
 {name:"🍃",icon:"🍃",badge:"◈ LIMITÉE"},
 {name:"autres",icon:"📦",badge:""}
 ];
-function O(){return [{n:"Option 1",p:0},{n:"Option 2",p:0},{n:"Option 3",p:0}]} // options + prix
+function O(){return [
+  {n:"Option 1",p:0},
+  {n:"Option 2",p:0},
+  {n:"Option 3",p:0},
+  {n:"Option 4",p:0}
+]} // options + prix
 var D="Description du produit";
 var PRODUCTS=[ // cat = numéro de la catégorie (0, 1 ou 2)
-{id:1,name:"Produit 1",desc:D,emoji:"🍫",cat:0,opts:O()},
-{id:2,name:"Produit 2",desc:D,emoji:"🍫",cat:0,opts:O()},
-{id:3,name:"Produit 3",desc:D,emoji:"🍃",cat:1,opts:O()},
+{id:1,name:"frozen",desc:D,emoji:"🍫",cat:0,opts:[
+  {n:"1g",p:20},
+  {n:"2,5g",p:40},
+  {n:"5g",p:70},
+  {n:"10g",p:140}
+]},
+{id:2,name:"double static",desc:D,emoji:"🍫",cat:0,opts:[
+  {n:"1,5g",p:20},
+  {n:"2,5g",p:40},
+  {n:"5g",p:60},
+  {n:"10g",p:120}
+]},
+{id:3,name:"Cali us",desc:D,emoji:"🍃",cat:1,opts:[
+  {n:"1,5g",p:20},
+  {n:"2,5g",p:30},
+  {n:"5g",p:60},
+  {n:"10g",p:110}
+]},
 {id:4,name:"Produit 4",desc:D,emoji:"🍃",cat:1,opts:O()},
 {id:5,name:"Produit 5",desc:D,emoji:"📦",cat:2,opts:O()},
 {id:6,name:"Produit 6",desc:D,emoji:"📦",cat:2,opts:O()}
@@ -136,9 +172,32 @@ $("cartTop").onclick=function(){if(count())$("sheet").classList.add("on")};
 $("backBtn").onclick=function(){detail=null;render()};
 $("close").onclick=function(){$("sheet").classList.remove("on")};
 $("order").onclick=function(){
- var parts=[];for(var k in cart)parts.push(k+"x"+cart[k]);
- var url="https://t.me/"+BOT+"?start=o_"+parts.join("_");
- if(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.openTelegramLink){Telegram.WebApp.openTelegramLink(url)}else{window.open(url,"_blank")}
+ var name=($("cname").value||"").trim();
+ var phone=($("cphone").value||"").trim();
+ var addr=($("caddr").value||"").trim();
+ if(!name||!phone||!addr){
+  $("cerr").style.display="block";
+  return;
+ }
+ $("cerr").style.display="none";
+
+ // Construire le message pré-rempli
+ var lines=["🛒 NOUVELLE COMMANDE BELDISHOP","","👤 Nom : "+name,"📞 Tél : "+phone,"📍 Adresse : "+addr,"","📦 Articles :"];
+ for(var k in cart){
+  var a=k.split("-");
+  var p=prod(a[0]);
+  var o=p.opts[a[1]];
+  lines.push("• "+p.name+" ("+o.n+") × "+cart[k]+" = "+fmt(cart[k]*o.p));
+ }
+ lines.push("","💰 Total à payer en espèces : "+fmt(total()));
+ var msg=encodeURIComponent(lines.join("\n"));
+
+ var url="https://t.me/"+BOT+"?text="+msg;
+ if(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.openTelegramLink){
+  Telegram.WebApp.openTelegramLink(url);
+ }else{
+  window.open(url,"_blank");
+ }
 };
 render();
 </script>
